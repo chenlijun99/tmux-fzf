@@ -32,7 +32,7 @@ main()
 	declare -a entries=( $@ )
 
 	for entry in "${entries[@]}"; do
-		kill-window $(echo $entry | cut -d ':' -f1-4 --output-delimiter=' ')
+		kill-window $(echo $entry | awk -F"$SEPARATOR" -v OFS=' ' '{print $1, $4}')
 	done
 }
 
