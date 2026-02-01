@@ -1,7 +1,5 @@
 #!/usr/bin/env bash
 
-CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"
-
 ################################################################################
 #
 # @brief Delete the given window
@@ -29,10 +27,11 @@ kill-window()
 
 main()
 {
+	local SEPARATOR=":"
 	declare -a entries=( $@ )
 
 	for entry in "${entries[@]}"; do
-		kill-window $(echo $entry | awk -F"$SEPARATOR" -v OFS=' ' '{print $1, $4}')
+		kill-window $(echo $entry | awk -F"$SEPARATOR" -v OFS=' ' '{print $1,$2,$3,$4}')
 	done
 }
 
