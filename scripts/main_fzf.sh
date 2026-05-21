@@ -2,7 +2,92 @@
 
 CURRENT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SEPARATOR=":"
-ORIGINAL_SESSION=$(tmux display-message -p '#S')
+ORIGINAL_SESSION=$(tmux display-message -p '#{client_session}')
+ORIGINAL_LAST_SESSION=$(tmux display-message -p '#{client_last_session}')
+
+switch_client_exact() {
+	local target_session=$1
+
+	if [[ -n "$target_session" ]]; then
+		tmux switch-client -t "=$target_session"
+	fi
+}
+
+restore_original_session_history() {
+	local current_session
+	local current_last_session
+
+	current_session=$(tmux display-message -p '#{client_session}')
+	current_last_session=$(tmux display-message -p '#{client_last_session}')
+
+	if [[ "$current_session" == "$ORIGINAL_SESSION" && "$current_last_session" == "$ORIGINAL_LAST_SESSION" ]]; then
+		return
+	fi
+
+	# Replay the original client history when tmux knows what the previous
+	# session was before live preview began.
+	if [[ -n "$ORIGINAL_LAST_SESSION" && "$current_session" != "$ORIGINAL_LAST_SESSION" ]]; then
+		switch_client_exact "$ORIGINAL_LAST_SESSION"
+	fi
+
+	if [[ "$(tmux display-message -p '#{client_session}')" != "$ORIGINAL_SESSION" ]]; then
+		switch_client_exact "$ORIGINAL_SESSION"
+	fi
+}
+
+confirm_session_switch() {
+	local target_session=$1
+	local current_session
+	local current_last_session
+
+	if [[ -z "$target_session" || "$target_session" == "$ORIGINAL_SESSION" ]]; then
+		restore_original_session_history
+		return
+	fi
+
+	current_session=$(tmux display-message -p '#{client_session}')
+	current_last_session=$(tmux display-message -p '#{client_last_session}')
+
+	# Avoid a redundant switch when the preview already matches the desired
+	# "original session -> target session" history.
+	if [[ "$current_session" == "$target_session" && "$current_last_session" == "$ORIGINAL_SESSION" ]]; then
+		return
+	fi
+
+	if [[ "$current_session" != "$ORIGINAL_SESSION" ]]; then
+		switch_client_exact "$ORIGINAL_SESSION"
+	fi
+
+	switch_client_exact "$target_session"
+}
+
+confirm_window_switch() {
+	local target_session=$1
+	local target_window=$2
+	local current_session
+	local current_last_session
+
+	if [[ -z "$target_session" || "$target_session" == "$ORIGINAL_SESSION" ]]; then
+		restore_original_session_history
+		tmux select-window -t "$target_window"
+		return
+	fi
+
+	current_session=$(tmux display-message -p '#{client_session}')
+	current_last_session=$(tmux display-message -p '#{client_last_session}')
+
+	if [[ "$current_session" == "$target_session" && "$current_last_session" == "$ORIGINAL_SESSION" ]]; then
+		tmux select-window -t "$target_window"
+		return
+	fi
+
+	if [[ "$current_session" != "$ORIGINAL_SESSION" ]]; then
+		switch_client_exact "$ORIGINAL_SESSION"
+	fi
+
+	switch_client_exact "$target_session"
+	tmux select-window -t "$target_window"
+}
 
 ################################################################################
 #
@@ -28,8 +113,11 @@ window_dispatcher() {
 		"$CURRENT_DIR/actions/link-window.sh" "$source_window" -c
 		;;
 	"Enter")
-		local target_window=$(echo "${entries[0]}" | awk -F"$SEPARATOR" -v OFS=' ' '{print $1, $3}')
-		"$CURRENT_DIR/actions/enter-window.sh" $target_window
+		local target_session
+		local target_window
+		target_session=$(echo "${entries[0]}" | awk -F"$SEPARATOR" '{print $1}')
+		target_window=$(echo "${entries[0]}" | awk -F"$SEPARATOR" '{print $3}')
+		confirm_window_switch "$target_session" "$target_window"
 		;;
 	esac
 }
@@ -62,7 +150,7 @@ command_dispatcher() {
 
 	# Case 1: No output means fzf was cancelled
 	if [[ ${#fzf_output[@]} -eq 0 ]]; then
-		tmux switch-client -t "=$ORIGINAL_SESSION"
+		restore_original_session_history
 		return
 	fi
 
@@ -88,11 +176,11 @@ command_dispatcher() {
 			list_windows
 			;;
 		"Enter")
-			tmux switch-client -t "=${selection[0]}"
+			confirm_session_switch "${selection[0]}"
 			;;
 		*)
 			# Return to original session for any other key or cancel
-			tmux switch-client -t "=$ORIGINAL_SESSION"
+			restore_original_session_history
 			;;
 		esac
 	else
@@ -149,7 +237,7 @@ list_sessions() {
 	local sessions
 	sessions=$(tmux list-sessions -F "#S")
 	local line_num
-	line_num=$(echo "$sessions" | grep -n "^${ORIGINAL_SESSION}$" | cut -d: -f1)
+	line_num=$(echo "$sessions" | grep -n -x -F "$ORIGINAL_SESSION" | cut -d: -f1)
 	line_num=${line_num:-1}
 
 	echo "$sessions" |
