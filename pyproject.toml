@@ -1,0 +1,28 @@
+[project]
+name = "tmux-session-picker"
+version = "0.1.0"
+description = "Session-only tmux picker with rich git-aware metadata"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+  "libtmux>=0.46.2",
+]
+
+[project.scripts]
+tmux-session-picker = "tmux_session_picker.cli:main"
+
+[build-system]
+requires = ["hatchling>=1.27.0"]
+build-backend = "hatchling.build"
+
+[dependency-groups]
+dev = [
+  "pytest>=8.4.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.uv]
+default-groups = ["dev"]

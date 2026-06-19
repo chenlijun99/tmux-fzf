@@ -1,69 +1,72 @@
-# tmux-fzf
+# tmux-session-picker
 
-Quickly switch between tmux sessions and windows using fzf with live previews and a modern popup UI.
-
-## Usage
-
-### Tmux key bindings
-
-* `prefix + f`: Open **Session** selector (default).
-* `prefix + w`: Open **Window** selector.
-
-### FZF window key bindings
-
-#### Session Mode (started with `prefix + f`)
-* `focus` (hover): Live preview of the highlighted session.
-* `Enter`: Switch to the selected session.
-* `Ctrl-w`: Toggle to **Window Mode**.
-* `Esc`: Cancel and return to the original session.
-
-#### Window Mode (started with `prefix + w` or toggled from Session Mode)
-* `focus` (hover): Live preview of the highlighted window.
-* `Enter`: Switch to the selected window.
-* `Ctrl-s`: Toggle back to **Session Mode**.
-* `Ctrl-d` (supports multi-selection): Kill selected windows.
-* `Ctrl-l` (single or double selection): Create link window.
-  If two entries are selected, the first one will be the source window and the second one the target.
-  If only one entry is selected, a new window in the current session will be created and linked to the selected window.
-* `Ctrl-Alt-l` (single selection): Create link window.
-  Use the selected window as source window and current window as target window.
-* `Esc`: Cancel and return to the original session.
+Session-only tmux picker with git-aware rows, rich previews, and optional live
+preview while navigating.
 
 ## Features
 
-- **Live Preview:** As you navigate the list, the plugin automatically switches your client to the highlighted session/window for a quick look.
-- **Popup UI:** Uses tmux's modern `display-popup` for a clean, centered interface.
-- **Context Awareness:** Automatically pre-selects your current session or window when opened.
-- **Tiered Navigation:** Quickly jump between session-level and window-level views.
+- Python implementation packaged as a normal CLI app
+- `libtmux`-based session discovery
+- active-pane branch shown directly in each row
+- metadata preview plus `live|capture|off` session preview modes
+- optional secondary repo hints from other panes
 
 ## Requirements
 
-- **tmux 3.2+** (for `display-popup` support).
-- **fzf**
+- tmux 3.2+
+- fzf
+- Python 3.12+
+- an installed `tmux-session-picker` executable on `PATH`
 
-## Installation with [Tmux Plugin Manager](https://github.com/tmux-plugins/tpm) (recommended)
+## Installation
 
-Add plugin to the list of TPM plugins in `.tmux.conf`:
+Install the Python app first, then load the tmux plugin entrypoint.
+
+Primary option with `pipx`:
+
+```sh
+pipx install /path/to/tmux-session-picker
+```
+
+Alternative with `uv` if you already use it:
+
+```sh
+uv tool install /path/to/tmux-session-picker
+```
+
+If you install this repo through TPM, the path will usually be your TPM clone,
+for example:
+
+```sh
+pipx install ~/.tmux/plugins/tmux-fzf
+```
+
+Then load [tmux-session-picker.tmux](/home/lijun.chen/.local/share/tmux/plugins/tmux-fzf/tmux-session-picker.tmux:1)
+from your tmux config.
+
+The popup now runs the installed `tmux-session-picker` executable directly. It
+does not call `uv run ...`, so `uv` does not need to exist inside tmux's
+runtime environment. By default, the launcher tries:
+
+1. `@session-picker-executable` if you set it
+2. `tmux-session-picker` from tmux's `PATH`
+3. `$HOME/.local/bin/tmux-session-picker` for the common `pipx` install case
+
+## Configuration
+
+- `@session-picker-picker-cmd`
+- `@session-picker-executable`
+- `@session-picker-popup-width`
+- `@session-picker-popup-height`
+- `@session-picker-preview`
+- `@session-picker-session-preview-mode`
+- `@session-picker-secondary-git-hints`
+- `@session-picker-show-cwd`
+- `@session-picker-show-branch`
+
+`@session-picker-executable` defaults to `tmux-session-picker`. Set it to an
+absolute path if tmux's `PATH` differs from your shell, for example:
 
 ```tmux
-set -g @plugin 'chenlijun99/tmux-fzf'
+set -g @session-picker-executable "/home/me/.local/bin/tmux-session-picker"
 ```
-
-Hit `prefix + I` to fetch the plugin and source it.
-
-## Manual Installation
-
-Clone the repo:
-
-```
-$ git clone https://github.com/chenlijun99/tmux-fzf ~/clone/path
-```
-
-Add this line to the bottom of `.tmux.conf`:
-
-    run-shell ~/clone/path/tmux-fzf.tmux
-
-Reload TMUX environment:
-
-    # type this in terminal
-    $ tmux source-file ~/.tmux.conf
