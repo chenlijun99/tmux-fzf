@@ -2,8 +2,10 @@ from __future__ import annotations
 
 from importlib.util import module_from_spec, spec_from_file_location
 from io import StringIO
+import os
 from pathlib import Path
 import shlex
+import stat
 import subprocess
 import sys
 
@@ -85,40 +87,90 @@ def test_fake_picker_backend_uses_env_state_file(monkeypatch, tmp_path: Path) ->
     ]
 
 
-def test_tmux_launcher_uses_installed_executable_and_supplies_popup_defaults() -> None:
-    launcher = (Path(__file__).resolve().parents[1] / "tmux-session-picker.tmux").read_text()
+def test_tmux_plugin_entrypoint_is_shell_executable_and_minimal() -> None:
+    launcher_path = Path(__file__).resolve().parents[1] / "tmux-session-picker.tmux"
+    launcher = launcher_path.read_text()
 
-    assert 'bind-key f run-shell' in launcher
+    assert launcher.startswith("#!/usr/bin/env bash")
+    assert 'CURRENT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" && pwd )"' in launcher
+    assert 'tmux bind-key f run-shell "sh \\"$CURRENT_DIR/scripts/launch_popup.sh\\""' in launcher
+    assert launcher_path.stat().st_mode & stat.S_IXUSR
+
+
+def test_popup_launcher_contains_popup_and_executable_resolution_logic() -> None:
+    launcher = (
+        Path(__file__).resolve().parents[1] / "scripts" / "launch_popup.sh"
+    ).read_text()
+
     assert 'tmux show-option -gvq @session-picker-popup-width' in launcher
     assert 'tmux show-option -gvq @session-picker-popup-height' in launcher
-    assert 'SESSION_PICKER_EXECUTABLE=\\"#{@session-picker-executable}\\"' in launcher
-    assert 'elif [ -x \\"$HOME/.local/bin/tmux-session-picker\\" ]; then' in launcher
-    assert 'tmux-session-picker executable not found' in launcher
-    assert 'tmux display-popup -E -w \\"\\$POPUP_WIDTH\\" -h \\"\\$POPUP_HEIGHT\\"' in launcher
+    assert 'tmux show-option -gvq @session-picker-executable' in launcher
+    assert '$HOME/.local/bin/tmux-session-picker' in launcher
+    assert 'tmux set-environment -g TMUX_SESSION_PICKER_EXECUTABLE "$SESSION_PICKER_EXECUTABLE"' in launcher
+    assert 'tmux set-environment -g TMUX_SESSION_PICKER_PROJECT_SRC "$PROJECT_SRC"' in launcher
+    assert 'PYTHONPATH="$TMUX_SESSION_PICKER_PROJECT_SRC${PYTHONPATH:+:$PYTHONPATH}"' in launcher
+    assert 'tmux display-popup -E -w "$POPUP_WIDTH" -h "$POPUP_HEIGHT"' in launcher
 
 
-def test_tmux_launcher_can_be_sourced_by_tmux() -> None:
+def test_tmux_plugin_entrypoint_registers_binding_when_executed(tmp_path: Path) -> None:
     tmux_test_server = _load_module(
         "tests/support/tmux_test_server.py",
         "tmux_test_server_support",
     )
     launcher = Path(__file__).resolve().parents[1] / "tmux-session-picker.tmux"
+    socket_name = f"tmux-session-picker-test-entrypoint-{tmp_path.name}"
+    wrapper_dir = tmp_path / "bin"
+    wrapper_dir.mkdir()
+    wrapper = wrapper_dir / "tmux"
+    wrapper.write_text(
+        "#!/bin/sh\n"
+        f"exec {shlex.quote(str(tmux_test_server.TMUX_BIN))} "
+        f"-L {shlex.quote(socket_name)} -f /dev/null \"$@\"\n"
+    )
+    wrapper.chmod(0o755)
 
-    completed = subprocess.run(
+    subprocess.run(
         [
             str(tmux_test_server.TMUX_BIN),
             "-L",
-            "tmux-session-picker-test-source",
+            socket_name,
             "-f",
             "/dev/null",
-            "start-server",
-            ";",
-            "source-file",
-            str(launcher),
+            "new-session",
+            "-d",
+            "-s",
+            "test",
         ],
         capture_output=True,
         text=True,
-        check=False,
+        check=True,
     )
+    try:
+        completed = subprocess.run(
+            [str(launcher)],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={
+                **os.environ,
+                "PATH": f"{wrapper_dir}:{os.environ.get('PATH', '')}",
+                "TMUX": "",
+            },
+        )
 
-    assert completed.returncode == 0, completed.stderr
+        assert completed.returncode == 0, completed.stderr
+
+    finally:
+        subprocess.run(
+            [
+                str(tmux_test_server.TMUX_BIN),
+                "-L",
+                socket_name,
+                "-f",
+                "/dev/null",
+                "kill-server",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )

@@ -21,6 +21,7 @@ def build_fzf_command(
     config: AppConfig,
     state_file: Path,
     executable: str,
+    initial_cursor_position: int | None = None,
 ) -> list[str]:
     preview_cmd = (
         f"{shlex.quote(executable)} preview --state-file {shlex.quote(str(state_file))} "
@@ -37,6 +38,9 @@ def build_fzf_command(
 
     if config.preview_enabled:
         command.extend(["--preview", preview_cmd])
+
+    if initial_cursor_position is not None and initial_cursor_position > 0:
+        command.extend(["--bind", f"load:pos({initial_cursor_position})"])
 
     if config.session_preview_mode is SessionPreviewMode.LIVE:
         focus_cmd = (

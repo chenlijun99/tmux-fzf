@@ -156,6 +156,16 @@ def build_preview_text(
     )
 
 
+def _initial_cursor_position(
+    sessions: list,
+    current_session_name: str,
+) -> int | None:
+    for index, session in enumerate(sessions, start=1):
+        if session.name == current_session_name:
+            return index
+    return None
+
+
 def run(argv: list[str] | None = None) -> int:
     parser = ArgumentParser()
     subparsers = parser.add_subparsers(dest="command", required=False)
@@ -212,10 +222,11 @@ def run(argv: list[str] | None = None) -> int:
             )
             for session in build_all_session_info(server)
         ]
+        current_session_name = tmux.display("#{client_session}")
         session_names_by_id = {session.session_id: session.name for session in sessions}
         rows = [f"{session.session_id}\t{render_row(session, config)}" for session in sessions]
         state = PreviewState(
-            original_session=tmux.display("#{client_session}"),
+            original_session=current_session_name,
             original_last_session=tmux.display("#{client_last_session}"),
         )
 
@@ -226,6 +237,10 @@ def run(argv: list[str] | None = None) -> int:
                 config=config,
                 state_file=state_file,
                 executable="tmux-session-picker",
+                initial_cursor_position=_initial_cursor_position(
+                    sessions,
+                    current_session_name,
+                ),
             )
             try:
                 result = subprocess.run(

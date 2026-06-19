@@ -189,6 +189,26 @@ def test_build_fzf_command_wires_preview_and_focus_subcommands(
     assert "tmux-session-picker focus" in joined
 
 
+def test_build_fzf_command_can_position_initial_cursor(
+    tmp_path: Path,
+) -> None:
+    state_file = tmp_path / "state.json"
+    config = AppConfig(
+        picker_cmd="fzf",
+        session_preview_mode=SessionPreviewMode.LIVE,
+    )
+
+    command = build_fzf_command(
+        config=config,
+        state_file=state_file,
+        executable="tmux-session-picker",
+        initial_cursor_position=3,
+    )
+
+    assert command.count("--bind") == 2
+    assert "load:pos(3)" in command
+
+
 class FakeTmux:
     def __init__(self) -> None:
         self.switched: list[str] = []
@@ -567,6 +587,43 @@ def test_run_selection_confirms_switch(monkeypatch) -> None:
     assert confirmations[0][1].original_session == "$1"
     assert confirmations[0][1].original_last_session == "$9"
     assert confirmations[0][2] == "beta"
+
+
+def test_run_positions_initial_cursor_on_current_session(monkeypatch) -> None:
+    fake_tmux = FakeTmux()
+
+    monkeypatch.setattr(cli.libtmux, "Server", lambda: object())
+    monkeypatch.setattr(cli, "_load_config", lambda server: AppConfig())
+    monkeypatch.setattr(cli, "TmuxServerFacade", lambda server: fake_tmux)
+    monkeypatch.setattr(
+        cli,
+        "build_all_session_info",
+        lambda server: [make_alpha_session(), make_beta_session()],
+    )
+    monkeypatch.setattr(
+        cli,
+        "attach_git_metadata",
+        lambda session, include_secondary_git_hints: session,
+    )
+    monkeypatch.setattr(cli, "render_row", lambda session, config: session.name)
+    monkeypatch.setattr(cli, "dump_state", lambda path, sessions: None)
+    build_kwargs: dict[str, object] = {}
+
+    def fake_build_fzf_command(**kwargs):
+        build_kwargs.update(kwargs)
+        return ["fzf"]
+
+    monkeypatch.setattr(cli, "build_fzf_command", fake_build_fzf_command)
+    monkeypatch.setattr(
+        cli.subprocess,
+        "run",
+        lambda *args, **kwargs: SimpleNamespace(stdout="\n", returncode=130),
+    )
+    monkeypatch.setattr(cli, "restore_original_history", lambda tmux, state: None)
+    monkeypatch.setattr(fake_tmux, "display_values", {"#{client_session}": "beta", "#{client_last_session}": "alpha"})
+
+    assert run([]) == 0
+    assert build_kwargs["initial_cursor_position"] == 2
 
 
 def test_main_is_annotated_as_no_return() -> None:
