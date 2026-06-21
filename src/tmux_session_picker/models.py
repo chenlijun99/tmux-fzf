@@ -39,9 +39,12 @@ class SessionInfo:
     secondary_git: tuple[GitInfo, ...]
 
     @property
+    def panes(self) -> tuple[PaneInfo, ...]:
+        return tuple(pane for window in self.windows for pane in window.panes)
+
+    @property
     def active_pane(self) -> PaneInfo:
-        for window in self.windows:
-            for pane in window.panes:
-                if pane.pane_id == self.active_pane_id:
-                    return pane
+        for pane in self.panes:
+            if pane.pane_id == self.active_pane_id:
+                return pane
         raise LookupError(f"active pane {self.active_pane_id} not found")

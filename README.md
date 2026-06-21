@@ -78,6 +78,60 @@ absolute path if tmux's `PATH` differs from your shell, for example:
 set -g @session-picker-executable "/home/me/.local/bin/tmux-session-picker"
 ```
 
+## Provider Manifests
+
+Session roots can opt into extra row and preview providers with a
+`.tmux-session-picker.json` manifest. The picker discovers manifests by walking
+up from each pane's current working directory and loading any matching file it
+finds.
+
+Example manifest:
+
+```json
+{
+  "providers": [
+    {
+      "id": "demo.workspace",
+      "title": "Workspace tag",
+      "capabilities": ["row", "preview"],
+      "command": ["demo-provider", "workspace"]
+    }
+  ]
+}
+```
+
+Manifests are not trusted automatically. Trust is explicit and terminal-only:
+
+```sh
+tmux-session-picker trust-manifest /path/to/.tmux-session-picker.json
+```
+
+That command writes the manifest's trust key to the shared trust store. Startup
+loading and `trust-manifest` use the same path resolution:
+
+1. `TMUX_SESSION_PICKER_MANIFEST_TRUST_STORE` if set
+2. `$XDG_STATE_HOME/tmux-session-picker/trusted-manifests.json`
+3. `~/.local/state/tmux-session-picker/trusted-manifests.json`
+
+If a manifest changes, its digest changes too, so it must be trusted again.
+Untrusted manifests are skipped and reported in runtime state health output.
+
+## Provider Execution Model
+
+Built-in metadata stays eager so the picker can render stable rows and preview
+basics before `fzf` opens.
+
+- Row providers are eager. Built-in row providers and any trusted manifest row
+  providers run during startup, and their output is stored directly in each row.
+- Core preview sections are eager. Session name, git metadata, and window
+  summaries are rendered ahead of time.
+- Extra preview providers are lazy. Trusted manifest preview providers are
+  stored as definitions in runtime state and executed only when a preview is
+  requested for the selected session.
+
+This split keeps navigation fast while still allowing richer preview content
+from trusted external providers.
+
 ## Reloading
 
 TPM executes plugin `*.tmux` files as shell scripts. To reload this plugin
